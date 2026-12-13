@@ -1,13 +1,19 @@
 import { BoardCore } from "../src/board-core.js";
 
-async function touchBoard() {
+async function touchBoard(taskFields = {}) {
   const app = new Node("main");
   Node.root = app;
   const listeners = new Map();
   const timers = new Map();
   let timerId = 0;
   const tasks = [
-    { id: "a", title: "First", projectId: "p", tagIds: ["extra"] },
+    {
+      id: "a",
+      title: "First",
+      projectId: "p",
+      tagIds: ["extra"],
+      ...taskFields,
+    },
     { id: "b", title: "Second", projectId: "p", tagIds: [] },
   ];
   const values = new Map();
@@ -102,6 +108,54 @@ async function touchBoard() {
     }),
   };
 }
+
+Deno.test("German schedule display uses day-first dates and a 24-hour clock", async () => {
+  const allDay = await touchBoard({ dueDay: "2026-10-08" });
+  const badge = allDay.card().querySelector(".schedule-indicator");
+  if (
+    badge?.querySelector(".schedule-date")?.textContent !== "08.10.2026" ||
+    badge.title !== "Scheduled for 08.10.2026" ||
+    badge.attributes["aria-label"] !== badge.title
+  ) {
+    throw new Error(`Unexpected all-day schedule: ${badge?.title}`);
+  }
+
+  const today = new Date();
+  today.setHours(14, 30, 0, 0);
+  const timed = await touchBoard({ dueWithTime: today.getTime() });
+  const clock = timed.card().querySelector(".schedule-indicator");
+  if (
+    clock?.querySelector(".schedule-date")?.textContent !== "14:30" ||
+    !clock.title.endsWith(" 14:30") ||
+    clock.attributes["aria-label"] !== clock.title
+  ) {
+    throw new Error(`Unexpected timed schedule: ${clock?.title}`);
+  }
+});
+
+Deno.test("German deadline display stays separate from the schedule", async () => {
+  const allDay = await touchBoard({
+    dueDay: "2026-10-08",
+    deadlineDay: "2026-10-12",
+  });
+  if (
+    allDay.card().querySelector(".schedule-date")?.textContent !==
+      "08.10.2026" ||
+    allDay.card().querySelector(".card-deadline")?.textContent !==
+      "Deadline: 12.10.2026" ||
+    allDay.app.querySelectorAll(".card-deadline").length !== 1
+  ) {
+    throw new Error("Expected separate schedule and deadline dates");
+  }
+
+  const timed = await touchBoard({
+    deadlineWithTime: new Date(2026, 9, 12, 14, 30).getTime(),
+  });
+  const deadline = timed.card().querySelector(".card-deadline");
+  if (deadline?.textContent !== "Deadline: 12.10.2026 14:30") {
+    throw new Error(`Unexpected timed deadline: ${deadline?.textContent}`);
+  }
+});
 
 for (const shortcut of ["companion", "Shift+V", "Ctrl+Alt+K"]) {
   for (
@@ -1342,12 +1396,8 @@ Deno.test("iframe switches templates and saves drag ordering inside Clarify", as
     app,
     (node) => node.className === "card-estimate",
   );
-  const expectedDate = new Intl.DateTimeFormat(undefined, {
-    month: "numeric",
-    day: "numeric",
-  }).format(new Date(2026, 9, 8));
   if (
-    schedules.length !== 2 || dates[0] !== expectedDate ||
+    schedules.length !== 2 || dates[0] !== "08.10.2026" ||
     schedules[1].className !== "schedule-indicator timed" ||
     !schedules[1].attributes["aria-label"].includes("2026") ||
     estimates.length !== 1 || estimates[0].textContent !== "1h 30m" ||

@@ -242,11 +242,19 @@ const BoardCore = (() => {
   }
 
   function scheduledDate(task) {
-    if (Number.isFinite(task.dueWithTime) && task.dueWithTime > 0) {
-      const date = new Date(task.dueWithTime);
+    return taskDate(task.dueDay, task.dueWithTime);
+  }
+
+  function deadlineDate(task) {
+    return taskDate(task.deadlineDay, task.deadlineWithTime);
+  }
+
+  function taskDate(day, timestamp) {
+    if (Number.isFinite(timestamp) && timestamp > 0) {
+      const date = new Date(timestamp);
       return Number.isNaN(date.getTime()) ? null : { date, timed: true };
     }
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(task.dueDay || "");
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day || "");
     if (!match) return null;
     const date = new Date(+match[1], +match[2] - 1, +match[3]);
     if (
@@ -477,6 +485,7 @@ const BoardCore = (() => {
     parseQuickAdd,
     estimateLabel,
     scheduledDate,
+    deadlineDate,
     parseEstimate,
     parseSchedule,
     normalizeConfig,

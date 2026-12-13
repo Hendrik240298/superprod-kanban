@@ -2,6 +2,8 @@
 (() => {
   const api = window.PluginAPI;
   const app = document.getElementById("app");
+  const germanDate = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
+  const germanTime = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
   const state = {
     ctx: null,
     tags: [],
@@ -1746,6 +1748,14 @@
         el("span", "meta-chip", `${task.subTaskIds.length} subtasks`),
       );
     }
+    const deadline = BoardCore.deadlineDate(task);
+    if (deadline) {
+      const day = germanDate.format(deadline.date);
+      const time = deadline.timed ? ` ${germanTime.format(deadline.date)}` : "";
+      meta.append(
+        el("span", "meta-chip card-deadline", `Deadline: ${day}${time}`),
+      );
+    }
     const estimate = BoardCore.estimateLabel(task.timeEstimate);
     if (estimate) {
       const time = el("span", "card-estimate", estimate);
@@ -1753,19 +1763,10 @@
       heading.append(time);
     }
     if (scheduled) {
-      const full = new Intl.DateTimeFormat(undefined, {
-        dateStyle: "full",
-        ...(scheduled.timed ? { timeStyle: "short" } : {}),
-      }).format(scheduled.date);
-      const today = new Date();
-      const isToday = scheduled.timed &&
-        scheduled.date.toDateString() === today.toDateString();
-      const short = new Intl.DateTimeFormat(
-        undefined,
-        isToday
-          ? { hour: "numeric", minute: "2-digit" }
-          : { month: "numeric", day: "numeric" },
-      ).format(scheduled.date);
+      const day = germanDate.format(scheduled.date);
+      const time = scheduled.timed ? germanTime.format(scheduled.date) : "";
+      const full = time ? `${day} ${time}` : day;
+      const isToday = time && day === germanDate.format(new Date());
       const badge = el(
         "span",
         scheduled.timed ? "schedule-indicator timed" : "schedule-indicator",
@@ -1775,7 +1776,7 @@
       badge.title = `Scheduled for ${full}`;
       const icon = el("span", "schedule-icon");
       icon.setAttribute("aria-hidden", "true");
-      const date = el("span", "schedule-date", short);
+      const date = el("span", "schedule-date", isToday ? time : day);
       date.setAttribute("aria-hidden", "true");
       badge.append(icon, date);
       heading.append(badge);
