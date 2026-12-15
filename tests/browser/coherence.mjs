@@ -12,26 +12,7 @@ const browser = await chromium.launch({
 const source = async (name) =>
   await readFile(new URL(`../../src/${name}`, import.meta.url), "utf8");
 const errors = [];
-async function fixture(touch = false) {
-  const context = await browser.newContext({
-    viewport: { width: 980, height: 850 },
-    hasTouch: touch,
-    isMobile: touch,
-  });
-  const page = await context.newPage();
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.setContent(
-    '<iframe style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>',
-  );
-  const frame = page.frames()[1];
-  await frame.setContent('<main id="app"></main>');
-  await frame.addStyleTag({ content: await source("style.css") });
-  await frame.addStyleTag({
-    content:
-      ":root { --font-size-md:14px; --card-border-radius:6px; --focus-ring-width:3px; --focus-ring-offset:4px; --focus-ring-color:rgb(25, 90, 180); }",
-  });
-  await frame.addScriptTag({
-    content: `
+const mockApi = `
     window.fixture = {
       tasks: ['a','b'].map((id,i) => ({id, title:i ? 'Second' : 'First', projectId:'p', tagIds:[], isDone:false})),
       hooks:{}, values:new Map(), writes:[], selected:[], actions:[], paused:false,
@@ -60,8 +41,98 @@ async function fixture(touch = false) {
       },
       closeWorkContextView:async () => {},
     };
-  `,
+  `;
+
+async function checkSandboxFocusHandoff() {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    const core = (await source("board-core.js")).replace(
+      "export { BoardCore };",
+      "",
+    );
+    const ui = await source("board-ui.js");
+    const html =
+      `<main id="app"></main><script>${mockApi}\n${core}\n${ui}</script>`;
+    const srcdoc = JSON.stringify(html).replaceAll("<", "\\u003c");
+    const host =
+      `<iframe data-plugin-iframe sandbox="allow-scripts allow-same-origin"></iframe>
+      <script>
+      window.PluginAPI = {
+        Hooks: {}, registerHook() {}, registerShortcut() {},
+        registerWorkContextHeaderButton() {}, onReady() {}, onUnload() {},
+      };
+      window.received = 0;
+      addEventListener('message', (event) => {
+        if (event.data?.type === 'project-kanban:focus-search') received++;
+      });
+      ${await source("plugin.js")}
+      document.querySelector('iframe').srcdoc = ${srcdoc};
+      </script>`;
+    await page.route(
+      "https://kanban-fixture.invalid/**",
+      (route) => route.fulfill({ contentType: "text/html", body: host }),
+    );
+    // Load the destination without a synthetic click or focus() in the frame.
+    await page.goto(
+      "https://kanban-fixture.invalid/#/project/p/tasks?focusItem=b&isFromSearch=true",
+    );
+    const frame = page.frameLocator("iframe");
+    await frame.locator('.card[data-task-id="b"]:focus').waitFor({
+      timeout: 2_000,
+    });
+    assert.equal(await page.evaluate(() => received), 1);
+    await page.keyboard.press("Enter");
+    assert.deepEqual(
+      await frame.locator("body").evaluate(() => fixture.selected),
+      ["b"],
+    );
+    console.log(
+      "PASS native host handoff focuses a sandboxed board without activation",
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+async function fixture(touch = false, search) {
+  const context = await browser.newContext({
+    viewport: { width: search?.width ?? 980, height: search?.height ?? 850 },
+    hasTouch: touch,
+    isMobile: touch,
   });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setContent(
+    '<button id="search-result" hidden style="position:fixed;z-index:1">Show task</button><iframe style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>',
+  );
+  if (search) {
+    await page.locator("#search-result").evaluate((button, id) => {
+      history.replaceState(null, "", "#/search");
+      button.hidden = false;
+      button.onclick = () => {
+        history.pushState(
+          null,
+          "",
+          `#/project/p/tasks?focusItem=${id}&isFromSearch=true`,
+        );
+        button.hidden = true;
+      };
+    }, search.target);
+    await page.locator("#search-result").click();
+  }
+  const frame = page.frames()[1];
+  await frame.setContent('<main id="app"></main>');
+  await frame.addStyleTag({ content: await source("style.css") });
+  await frame.addStyleTag({
+    content:
+      ":root { --font-size-md:14px; --card-border-radius:6px; --focus-ring-width:3px; --focus-ring-offset:4px; --focus-ring-color:rgb(25, 90, 180); }",
+  });
+  await frame.addScriptTag({ content: mockApi });
+  if (search?.tasks) {
+    await frame.evaluate((tasks) => fixture.tasks.push(...tasks), search.tasks);
+  }
   await frame.addScriptTag({
     content: (await source("board-core.js")).replace(
       "export { BoardCore };",
@@ -77,8 +148,8 @@ async function fixture(touch = false) {
     card: (id) => frame.locator(`.card[data-task-id="${id}"]`),
   };
 }
-async function check(name, action, touch = false) {
-  const f = await fixture(touch);
+async function check(name, action, touch = false, search) {
+  const f = await fixture(touch, search);
   try {
     await action(f);
     console.log(`PASS ${name}`);
@@ -87,6 +158,83 @@ async function check(name, action, touch = false) {
   }
 }
 try {
+  await checkSandboxFocusHandoff();
+  await check(
+    "a native search jump focuses the exact rendered card and keeps its ring",
+    async ({ page, frame, card }) => {
+      await frame.waitForFunction(
+        () => document.activeElement?.dataset.taskId === "b",
+        null,
+        { timeout: 2_000 },
+      );
+      const outline = (target) =>
+        target.evaluate((node) => getComputedStyle(node).outlineStyle);
+      assert.equal(await outline(card("b")), "solid");
+      await page.clock.install();
+      await page.clock.fastForward(15_000);
+      assert.equal(await outline(card("b")), "solid");
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await frame.evaluate(() => fixture.selected), ["b"]);
+      await page.keyboard.press("k");
+      assert.equal(
+        await card("a").evaluate((node) => node === document.activeElement),
+        true,
+      );
+      assert.equal(await outline(card("a")), "solid");
+      assert.equal(await outline(card("b")), "none");
+      await frame.evaluate(() => {
+        fixture.tasks[0].title = "Refreshed first task";
+        fixture.hooks.task();
+      });
+      await page.clock.runFor(250);
+      await card("a").getByText("Refreshed first task").waitFor();
+      assert.equal(
+        await card("a").evaluate((node) => node === document.activeElement),
+        true,
+        "ordinary refresh must not replay the search jump",
+      );
+    },
+    false,
+    { target: "b" },
+  );
+  await check(
+    "a search jump scrolls an off-screen card horizontally and vertically",
+    async ({ frame, card }) => {
+      await frame.waitForFunction(
+        () => document.activeElement?.dataset.taskId === "far-29",
+        null,
+        { timeout: 2_000 },
+      );
+      const position = await card("far-29").evaluate((node) => {
+        const cards = node.closest(".cards");
+        const board = node.closest(".board");
+        const bounds = node.getBoundingClientRect();
+        return {
+          x: board.scrollLeft,
+          y: cards.scrollTop,
+          visible: bounds.left >= 0 && bounds.right <= innerWidth &&
+            bounds.top >= 0 && bounds.bottom <= innerHeight,
+        };
+      });
+      assert.ok(
+        position.x > 0 && position.y > 0 && position.visible,
+        JSON.stringify(position),
+      );
+    },
+    false,
+    {
+      width: 360,
+      height: 480,
+      target: "far-29",
+      tasks: Array.from({ length: 30 }, (_, i) => ({
+        id: `far-${i}`,
+        title: `Doing task ${i}`,
+        projectId: "p",
+        tagIds: ["doing"],
+        isDone: false,
+      })),
+    },
+  );
   await check(
     "m menu supports hjkl and leaves form text alone",
     async ({ page, frame, card }) => {

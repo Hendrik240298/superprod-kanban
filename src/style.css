@@ -26,14 +26,17 @@ button:disabled {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:focus-visible,
+.card:focus,
+.card[data-search-focus] {
   outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color,
     var(--c-primary, #7559d9));
   outline-offset: var(--focus-ring-offset, 2px);
 }
 /* Cards and menu items touch scroll-container edges. Draw the complete focus
    frame inside their own border box instead of clipping an outside outline. */
-.card:focus-visible,
+.card:focus,
+.card[data-search-focus],
 .card-menu button:focus-visible {
   outline-offset: calc(-1 * var(--focus-ring-width, 2px));
 }

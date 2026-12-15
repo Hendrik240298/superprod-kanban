@@ -1,4 +1,4 @@
-// Runs only in the embedded iframe. All host interaction uses the supported PluginAPI.
+// Runs in the embedded iframe; host data and actions use PluginAPI.
 (() => {
   const api = window.PluginAPI;
   const app = document.getElementById("app");
@@ -32,6 +32,7 @@
   let touchContextUntil = 0;
   let touchDrag = null;
   let ignoreClickUntil = 0;
+  let revealedSearch;
 
   // Host dialogs return focus to the iframe, not to a card replaced by a
   // background refresh. Restore our own remembered target without host DOM access.
@@ -282,12 +283,59 @@
         [],
     );
     render();
+    revealSearchResult();
     if (migrationError) {
       status(
         `Workflow tag update failed; existing lanes were kept. ${migrationError}`,
         true,
       );
     }
+  }
+
+  function revealSearchResult() {
+    // The host sends no task-reveal hook. Read its URL, without modifying its
+    // history or accessing its DOM, once the matching project's cards exist.
+    let url;
+    let taskId;
+    try {
+      url = new URL(window.parent.location.href);
+      const { hash, pathname, search } = url;
+      const [path, query] = hash.startsWith("#/")
+        ? hash.slice(1).split("?")
+        : [pathname, search];
+      const match = /^\/project\/([^/]+)\/tasks\/?$/.exec(path);
+      const params = new URLSearchParams(query);
+      if (
+        !match || decodeURIComponent(match[1]) !== state.ctx.id ||
+        params.get("isFromSearch") !== "true"
+      ) return;
+      taskId = params.get("focusItem");
+    } catch {
+      // An inaccessible parent or an invalid URL must not break the board.
+      return;
+    }
+    const key = `${state.ctx.id}:${taskId}`;
+    if (!taskId || key === revealedSearch) return;
+    revealedSearch = key;
+    const cardId = state.tasks.find((task) => task.id === taskId)?.parentId ||
+      taskId;
+    const card = Array.from(document.querySelectorAll(".card")).find((node) =>
+      node.dataset.taskId === cardId
+    );
+    if (!card) return;
+    card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (document.hasFocus?.() !== false) {
+      card.focus({ preventScroll: true });
+      return;
+    }
+    // Keep the result visible even if the host cannot transfer keyboard focus.
+    card.dataset.searchFocus = url.href;
+    const clearReveal = () => delete card.dataset.searchFocus;
+    document.addEventListener("focusin", clearReveal, { once: true });
+    window.parent.postMessage(
+      { type: "project-kanban:focus-search" },
+      url.origin === "null" ? "*" : url.origin,
+    );
   }
 
   async function saveConfig(next) {

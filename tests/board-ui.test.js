@@ -1,6 +1,9 @@
 import { BoardCore } from "../src/board-core.js";
 
-async function touchBoard(taskFields = {}) {
+async function touchBoard(
+  taskFields = {},
+  { hash = "", extraTasks = [] } = {},
+) {
   const app = new Node("main");
   Node.root = app;
   const listeners = new Map();
@@ -15,13 +18,14 @@ async function touchBoard(taskFields = {}) {
       ...taskFields,
     },
     { id: "b", title: "Second", projectId: "p", tagIds: [] },
+    ...extraTasks,
   ];
   const values = new Map();
   const selected = [];
   const hooks = new Map();
   const errors = [];
   const context = { id: "p", type: "PROJECT" };
-  const parent = {};
+  const parent = { location: { href: `https://fixture.invalid/${hash}` } };
   const document = {
     createElement: (tag) => new Node(tag),
     createElementNS: (_ns, tag) => new Node(tag),
@@ -107,6 +111,56 @@ async function touchBoard(taskFields = {}) {
       clientY: y,
     }),
   };
+}
+
+Deno.test("a subtask search result focuses the parent Kanban card", async () => {
+  const { document } = await touchBoard({}, {
+    hash: "#/project/p/tasks?focusItem=child&isFromSearch=true",
+    extraTasks: [{
+      id: "child",
+      parentId: "b",
+      projectId: "p",
+      title: "Child task",
+      tagIds: [],
+    }],
+  });
+  if (document.activeElement?.dataset.taskId !== "b") {
+    throw new Error("Expected the searchable subtask's parent card focused");
+  }
+});
+
+for (
+  const { name, hash, done } of [
+    { name: "ordinary task link", hash: "#/project/p/tasks?focusItem=a" },
+    {
+      name: "different project",
+      hash: "#/project/other/tasks?focusItem=a&isFromSearch=true",
+    },
+    {
+      name: "history view",
+      hash: "#/project/p/history?focusItem=a&isFromSearch=true",
+    },
+    {
+      name: "completed task",
+      hash: "#/project/p/tasks?focusItem=a&isFromSearch=true",
+      done: true,
+    },
+  ]
+) {
+  Deno.test(`board keeps ordinary focus for a ${name}`, async () => {
+    const { document } = await touchBoard({ isDone: done }, { hash });
+    if (document.activeElement !== document.querySelector(".board")) {
+      throw new Error("Expected the board itself to keep focus");
+    }
+    if (
+      done &&
+      Array.from(document.querySelectorAll(".card")).some((card) =>
+        card.dataset.taskId === "a"
+      )
+    ) {
+      throw new Error("A search jump must not surface a completed card");
+    }
+  });
 }
 
 Deno.test("German schedule display uses day-first dates and a 24-hour clock", async () => {

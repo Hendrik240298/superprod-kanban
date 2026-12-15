@@ -61,6 +61,32 @@ function toggleView(ctx) {
   })();
 }
 
+function focusSearchCard(event) {
+  if (
+    event.data?.type !== "project-kanban:focus-search" ||
+    (window.location.protocol !== "file:" && event.origin !== window.origin)
+  ) return;
+  // Only a live Kanban frame may hand back focus, and only for the route where
+  // its result was found. Focus from the host without changing sandbox policy.
+  const frame = Array.from(
+    document.querySelectorAll("iframe[data-plugin-iframe]"),
+  )
+    .find((node) => node.contentWindow === event.source);
+  const doc = frame?.contentDocument;
+  if (doc?.documentElement?.dataset.kanbanKeyboardCommands !== "1") return;
+  const card = doc.querySelector(".card[data-search-focus]");
+  if (!card || card.dataset.searchFocus !== window.location.href) return;
+  frame.focus({ preventScroll: true });
+  card.focus({ preventScroll: true });
+}
+
+if (typeof PluginAPI.onUnload === "function") {
+  window.addEventListener("message", focusSearchCard);
+  PluginAPI.onUnload(() =>
+    window.removeEventListener("message", focusSearchCard)
+  );
+}
+
 PluginAPI.registerWorkContextHeaderButton({
   label: "List / Kanban",
   icon: "view_kanban",

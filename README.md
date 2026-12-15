@@ -18,6 +18,8 @@ There is also a build artifact on every successful [CI run](https://github.com/H
 
 ## Use
 
+**Find a task from Super Productivity Search:** Open a task result for a project that uses Kanban. The board scrolls to the card and gives it keyboard focus, with an outline that stays until focus moves. You can press Enter for details or `e` to edit immediately. A subtask result focuses its parent card; completed tasks stay hidden. Projects set to List still use the app's normal search navigation.
+
 **v0.8.1 keyboard/polish:** No persistent quick-add instruction banner, completion banner or board-local Undo. Card/menu keyboard focus frames stay inside their controls rather than clipping at scroll edges. Open actions with `m`, use `j/k` to move, `l` to enter a submenu and `h` to return; arrows and Enter still work. Escape returns to the main menu, then closes it. These keys never intercept text in menu forms. The optional Keyboard Ergonomics v0.2.5 companion honors configured plugin shortcuts and **Go to Today** inside the board. Hendrik's `Shift+I` goes to Inbox and `Shift+T` goes to Today; neither schedules a task. Native task-row shortcuts remain outside this integration.
 
 **v0.8.0 reliability pass:** Holding `d` completes only the intended card; release and press again for another. Title edits save on Enter or valid blur, Escape cancels before submission, and invalid/failed/busy saves keep the visible draft. An accepted title save is read-only until it finishes, preventing Enter/blur duplicates. Same-project refresh keeps open menu forms, their validation, draft and focus; task/project changes are revalidated before a write.
@@ -120,6 +122,8 @@ PLAYWRIGHT_MODULE="$TMPDIR/kanban-browser/node_modules/playwright/index.mjs" \
   PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/kanban-browser/browsers" \
   node tests/browser/coherence.mjs
 ```
+
+For an end-to-end search check, build the plugin, then run `node tests/browser/search-reveal.mjs` with the same Playwright environment and `SP_WEB_URL` pointing to an unmodified Super Productivity web build. The test uploads the ZIP in a fresh browser profile, creates disposable tasks, and checks both Kanban and native List focus.
 
 Manual app checks:
 
